@@ -1,0 +1,122 @@
+name: Publicar desenhos
+
+# Publica o Archi Studio no GitHub Pages junto com os desenhos do repositório do coArchi.
+# Roda a cada mudança no site, a cada 10 minutos (pega os Publish do coArchi),
+# manualmente, ou na hora por repository_dispatch (tipo coarchi-publish).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  repository_dispatch:
+    types: [coarchi-publish]
+  schedule:
+    - cron: '*/10 * * * *'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  COARCHI_REPO: ${{ vars.COARCHI_REPO || 'GabrielBernarde/workplayer-modelo-teste' }}
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Baixar o site
+        uses: actions/checkout@v4
+
+      - name: Configurar o Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Ver quais credenciais existem
+        id: cred
+        env:
+          HAS_KEY: ${{ secrets.COARCHI_DEPLOY_KEY != '' }}
+          HAS_TOKEN: ${{ secrets.COARCHI_TOKEN != '' }}
+        run: |
+          echo "key=$HAS_KEY" >> "$GITHUB_OUTPUT"
+          echo "token=$HAS_TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Baixar o modelo do coArchi (chave SSH)
+        if: steps.cred.outputs.key == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.COARCHI_REPO }}
+          ssh-key: ${{ secrets.COARCHI_DEPLOY_KEY }}
+          path: coarchi
+          fetch-depth: 1
+
+      - name: Baixar o modelo do coArchi (token)
+        if: steps.cred.outputs.key != 'true' && steps.cred.outputs.token == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.COARCHI_REPO }}
+          token: ${{ secrets.COARCHI_TOKEN }}
+          path: coarchi
+          fetch-depth: 1
+
+      - name: Aviso sem credencial
+        if: steps.cred.outputs.key != 'true' && steps.cred.outputs.token != 'true'
+        run: |
+          {
+            echo "### Desenhos não publicados"
+            echo ""
+            echo "Nenhum secret COARCHI_DEPLOY_KEY ou COARCHI_TOKEN foi encontrado."
+            echo "O site foi publicado sem data/modelo.json: quem abrir verá a opção **Conectar ao coArchi** (token de leitura no navegador)."
+            echo "Para publicar os desenhos automaticamente, siga o README (seção Modo automático)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Precisa publicar?
+        id: check
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+          EVENT: ${{ github.event_name }}
+          SITE_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          HEAD_SHA=""
+          if [ -d coarchi/.git ]; then HEAD_SHA=$(git -C coarchi rev-parse HEAD); fi
+          LIVE_MODEL=$(curl -fsSL "$BASE_URL/data/modelo.json?t=$(date +%s)" 2>/dev/null | jq -r '.commit.sha // ""' 2>/dev/null || echo "")
+          LIVE_SITE=$(curl -fsSL "$BASE_URL/data/site.json?t=$(date +%s)" 2>/dev/null | jq -r '.site // ""' 2>/dev/null || echo "")
+          echo "coArchi: ${HEAD_SHA:-sem modelo} · publicado: ${LIVE_MODEL:-nada} · site: $SITE_SHA · publicado: ${LIVE_SITE:-nada}"
+          if [ "$HEAD_SHA" = "$LIVE_MODEL" ] && [ "$SITE_SHA" = "$LIVE_SITE" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "Nada mudou desde a última publicação." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Montar o site
+        if: steps.check.outputs.deploy == 'true'
+        env:
+          SITE_SHA: ${{ github.sha }}
+        run: |
+          mkdir -p _site/data
+          cp index.html studio.js workplayer.js arquitetura.js _site/
+          touch _site/.nojekyll
+          printf '{"site":"%s"}\n' "$SITE_SHA" > _site/data/site.json
+          if [ -d coarchi/model ]; then
+            node scripts/montar-modelo.mjs coarchi _site/data/modelo.json "$COARCHI_REPO"
+            echo "Desenhos publicados a partir de **$COARCHI_REPO** (commit $(git -C coarchi rev-parse --short HEAD))." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Enviar para o Pages
+        if: steps.check.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Publicar
+        if: steps.check.outputs.deploy == 'true'
+        id: deploy
+        uses: actions/deploy-pages@v4
