@@ -1,7 +1,7 @@
 name: Publicar desenhos
 
 # Publica o Archi Studio no GitHub Pages junto com os desenhos do repositório do coArchi.
-# Roda a cada mudança no site, a cada 30 minutos (pega os Publish do coArchi; cabe na franquia gratuita de Actions),
+# Roda a cada mudança no site, a cada 5 minutos (pega os Publish do coArchi; Actions é gratuito em repositório público),
 # manualmente, ou na hora por repository_dispatch (tipo coarchi-publish).
 on:
   push:
@@ -10,7 +10,7 @@ on:
   repository_dispatch:
     types: [coarchi-publish]
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '*/5 * * * *'
 
 permissions:
   contents: read

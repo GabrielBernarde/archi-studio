@@ -16,7 +16,7 @@ Abra `index.html` no navegador. Sem servidor, a página **Desenhos publicados** 
 O workflow `.github/workflows/publicar.yml` (**Publicar desenhos**) publica o site no GitHub Pages junto com o modelo do coArchi (`data/modelo.json`):
 
 - a cada push neste repositório;
-- a cada 30 minutos (pega os Publish do coArchi; se nada mudou, não republica). O intervalo cabe na franquia gratuita de Actions de repositório privado; em repositório público dá para baixar para 5 minutos;
+- a cada 5 minutos (pega os Publish do coArchi; se nada mudou, não republica). Em repositório privado, suba para 30 minutos para caber na franquia gratuita de Actions;
 - na hora, se o repositório do coArchi disparar um `repository_dispatch` do tipo `coarchi-publish` (opcional);
 - manualmente, em **Actions → Publicar desenhos → Run workflow**.
 
